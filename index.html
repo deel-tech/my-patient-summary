@@ -1,114 +1,348 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>My record | SMART Patient App</title>
-  <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Patient Health Record</title>
+  <script src="https://jsdelivr.net"></script>
   <style>
-    body { font-family: system-ui, sans-serif; margin: 2rem; max-width: 40rem; line-height: 1.4; }
-    dt { margin-top: 0.8rem; font-weight: 600; }
-    dd { margin: 0.15rem 0 0; }
-    .error { color: #8a1f1f; }
+    :root {
+      --bg: #f6f8fa;
+      --surface: #ffffff;
+      --text: #1f2328;
+      --muted: #59636e;
+      --border: #d0d7de;
+      --accent: #0969da;
+      --error-bg: #ffebe9;
+      --error-border: #cf222e;
+      --error-text: #82071e;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-size: 16px;
+      line-height: 1.5;
+      color: var(--text);
+      background-color: var(--bg);
+      padding: 1rem;
+    }
+
+    .container {
+      max-width: 720px;
+      margin: 0 auto;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+      margin-bottom: 1.25rem;
+    }
+
+    h1 {
+      font-size: 1.5rem;
+      margin: 0;
+    }
+
+    h2 {
+      font-size: 1.15rem;
+      margin: 0 0 0.75rem 0;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1.25rem;
+      margin-bottom: 1.25rem;
+    }
+
+    .btn {
+      display: inline-block;
+      padding: 0.5rem 0.9rem;
+      font-size: 0.95rem;
+      font-weight: 600;
+      text-decoration: none;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+
+    .btn:focus-visible {
+      outline: 3px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    /* Patient identity definition list */
+    dl.identity-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 0.75rem 1rem;
+      margin: 0;
+    }
+
+    dl.identity-grid dt {
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+
+    dl.identity-grid dd {
+      margin: 0.15rem 0 0 0;
+      font-size: 1.05rem;
+      font-weight: 500;
+    }
+
+    /* Observations table */
+    table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    th, td {
+      text-align: left;
+      padding: 0.75rem 0.5rem;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+
+    th {
+      font-size: 0.85rem;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    tr:last-child td {
+      border-bottom: none;
+    }
+
+    .result-value {
+      font-weight: 600;
+    }
+
+    .muted-note {
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+
+    .banner-error {
+      background: var(--error-bg);
+      border: 1px solid var(--error-border);
+      color: var(--error-text);
+      padding: 0.9rem 1rem;
+      border-radius: 6px;
+      margin-bottom: 1rem;
+    }
+
+    .nav-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      align-items: center;
+      margin-top: 1rem;
+    }
+
+    .hidden {
+      display: none;
+    }
   </style>
 </head>
 <body>
-  <main>
-    <h1>My record</h1>
+  <main class="container">
+    <header>
+      <h1 id="page-title">Patient Record</h1>
+      <button id="sign-out-btn" class="btn hidden" type="button">Sign out</button>
+    </header>
 
-    <section id="signed-out">
-      <p>Sign in with your healthcare portal account to view your medical record.</p>
-      <ul>
-        <li><a href="./launch.html">Sign in</a></li>
-        <li><a href="./health.html">Health check</a></li>
-      </ul>
+    <!-- Loading state shown while FHIR authorization and reads are in flight -->
+    <section id="loading-view" class="card" aria-live="polite">
+      <p>Loading patient record and recent results...</p>
     </section>
 
-    <section id="record" hidden>
-      <dl>
-        <dt>Name</dt>
-        <dd id="name"></dd>
-        <dt>Gender</dt>
-        <dd id="gender"></dd>
-        <dt>Birth date</dt>
-        <dd id="birth-date"></dd>
-        <dt>Age</dt>
-        <dd id="age"></dd>
-      </dl>
-      <p><a href="./" id="sign-out">Sign out</a></p>
+    <!-- Signed-out / session-ended fallback view -->
+    <section id="signed-out-view" class="card hidden">
+      <h2>Signed Out</h2>
+      <p>Your session has ended or has not started yet. Choose an option below to continue.</p>
+      <div class="nav-links">
+        <a class="btn btn-primary" href="launch.html">Sign in to Patient Record</a>
+        <a class="btn" href="launch.html?healthcheck=1">Health Check</a>
+      </div>
     </section>
 
-    <p id="error" class="error" hidden></p>
+    <!-- Top-level error view if authorization or Patient read fails -->
+    <section id="fatal-error-view" class="banner-error hidden" role="alert">
+      <strong>Unable to load patient record:</strong>
+      <span id="fatal-error-text"></span>
+      <div class="nav-links">
+        <a class="btn btn-primary" href="launch.html">Sign in again</a>
+      </div>
+    </section>
+
+    <!-- Main authenticated record view -->
+    <div id="record-view" class="hidden">
+      
+        Patient Identity</h2>
+        
+          <div>
+            <dt>Name</dt>
+            <dd id="patient-name">—</dd>
+          </div>
+          <div>
+            <dt>Gender</dt>
+            <dd id="patient-gender">—</dd>
+          </div>
+          <div>
+            <dt>Birth Date</dt>
+            <dd id="patient-dob">—</dd>
+          </div>
+          <div>
+            <dt>Age</dt>
+            <dd id="patient-age">—</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section class="card" aria-labelledby="results-heading">
+        <h2 id="results-heading">Recent results</h2>
+
+        
+        <div id="obs-error-banner" class="banner-error hidden" role="alert"></div>
+
+        <!-- Empty state if the sandbox patient has no matching observations -->
+        <p id="obs-empty-state" class="muted-note hidden">
+          This sandbox patient has no matching observations.
+        </p>
+
+        <!-- Four-row clinical results table -->
+        <div id="obs-table-wrapper">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Measurement</th>
+                <th scope="col">Result</th>
+                <th scope="col">Date</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Height</th>
+                <td id="val-height" class="result-value">Not recorded</td>
+                <td id="date-height">—</td>
+              </tr>
+              <tr>
+                <th scope="row">Blood pressure</th>
+                <td id="val-bp" class="result-value">Not recorded</td>
+                <td id="date-bp">—</td>
+              </tr>
+              <tr>
+                <th scope="row">HDL</th>
+                <td id="val-hdl" class="result-value">Not recorded</td>
+                <td id="date-hdl">—</td>
+              </tr>
+              <tr>
+                <th scope="row">LDL</th>
+                <td id="val-ldl" class="result-value">Not recorded</td>
+                <td id="date-ldl">—</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
   </main>
+
   <script>
-    var params = new URLSearchParams(location.search);
-    var cameBackFromAuth = params.has("code") || params.has("error") || params.has("state");
+    const LOINC = {
+      HEIGHT: "8302-2",
+      BP_PANEL: "85354-9",
+      BP_SYSTOLIC: "8480-6",
+      BP_DIASTOLIC: "8462-4",
+      HDL: "2085-9",
+      LDL: "13457-7"
+    };
 
-    // ready() finishes the redirect: it trades the code for a token and
-    // restores that session on later visits. It rejects when nobody is signed in.
-    FHIR.oauth2.ready()
-      .then(function (client) {
-        return client.patient.read();
-      })
-      .then(showPatient)
-      .catch(function (error) {
-        if (cameBackFromAuth) {
-          showError(error);
-        }
-      });
-
-    document.getElementById("sign-out").addEventListener("click", function (event) {
-      event.preventDefault();
-      sessionStorage.clear();
-      location.href = "./";
-    });
-
-    function showPatient(patient) {
-      document.getElementById("signed-out").hidden = true;
-      document.getElementById("record").hidden = false;
-      document.getElementById("name").textContent = formatName(patient);
-      document.getElementById("gender").textContent = patient.gender || "Not recorded";
-      document.getElementById("birth-date").textContent = patient.birthDate || "Not recorded";
-      document.getElementById("age").textContent = formatAge(patient.birthDate);
+    /**
+     * Reads the FHIR Patient.name array safely without assuming given or family fields exist.
+     * The student should see the patient's full name (or "Unknown patient" if none is present).
+     */
+    function formatPatientName(patient) {
+      if (!patient || !Array.isArray(patient.name) || patient.name.length === 0) {
+        return "Unknown patient";
+      }
+      const primary = patient.name.find((n) => n.use === "official") || patient.name[0];
+      if (!primary) {
+        return "Unknown patient";
+      }
+      if (primary.text && primary.text.trim()) {
+        return primary.text.trim();
+      }
+      const given = Array.isArray(primary.given) ? primary.given.filter(Boolean).join(" ") : "";
+      const family = typeof primary.family === "string" ? primary.family.trim() : "";
+      const combined = [given, family].filter(Boolean).join(" ");
+      return combined || "Unknown patient";
     }
 
-    function showError(error) {
-      var node = document.getElementById("error");
-      node.hidden = false;
-      node.textContent = error && error.message ? error.message : String(error);
+    /**
+     * Reads Patient.birthDate (YYYY-MM-DD) and calculates the patient's current age in years.
+     * The student should see a readable birth date and integer age, or "Not recorded" if missing.
+     */
+    function formatBirthDateAndAge(birthDateStr) {
+      if (!birthDateStr || typeof birthDateStr !== "string") {
+        return { dob: "Not recorded", age: "Not recorded" };
+      }
+      const parts = birthDateStr.split("-").map(Number);
+      if (parts.length < 3 || parts.some(isNaN)) {
+        return { dob: birthDateStr, age: "Not recorded" };
+      }
+      const [year, month, day] = parts;
+      const today = new Date();
+      let age = today.getFullYear() - year;
+      const monthDiff = today.getMonth() + 1 - month;
+      if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < day)) {
+        age--;
+      }
+      return {
+        dob: birthDateStr,
+        age: age >= 0 ? `${age} years` : "Not recorded"
+      };
     }
 
-    // FHIR Patient.name is a list. Prefer the official name, then the first one.
-    // given and family are optional, so don't read them without checking.
-    function formatName(patient) {
-      var names = Array.isArray(patient.name) ? patient.name : [];
-      var name = names.filter(function (item) { return item.use === "official"; })[0] || names[0];
-      if (!name) {
-        return "Name not recorded";
-      }
-      if (name.text) {
-        return name.text;
-      }
-      var given = Array.isArray(name.given) ? name.given.join(" ") : "";
-      var family = name.family || "";
-      return (given + " " + family).trim() || "Name not recorded";
+    /**
+     * Reads effectiveDateTime or issued from a FHIR Observation and formats it for display.
+     * The student should see a readable date string (YYYY-MM-DD) or "—" when no date exists.
+     */
+    function formatObservationDate(obs) {
+      if (!obs) return "—";
+      const raw = obs.effectiveDateTime || obs.issued;
+      if (!raw || typeof raw !== "string") return "—";
+      return raw.slice(0, 10);
     }
 
-    function formatAge(birthDate) {
-      if (!birthDate) {
-        return "Not recorded";
-      }
-      var parts = birthDate.split("-");
-      var year = Number(parts[0]);
-      var month = Number(parts[1] || 1) - 1;
-      var day = Number(parts[2] || 1);
-      var today = new Date();
-      var age = today.getFullYear() - year;
-      if (today.getMonth() < month || (today.getMonth() === month && today.getDate() < day)) {
-        age -= 1;
-      }
-      return age + " years";
+    /**
+     * Reads numeric timestamp from effectiveDateTime or issued so observations can be sorted newest-first.
+     * The student sees only the most recent measurement when multiple historical results exist.
+     */
+    function getObservationTimestamp(obs) {
+      const raw = obs && (obs.effectiveDateTime || obs.issued);
+      const parsed = raw ? Date.parse(raw) : NaN;
+      return Number.isNaN(parsed) ? 0 : parsed;
     }
-  </script>
-</body>
-</html>
+
+    /**
